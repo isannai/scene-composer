@@ -155,3 +155,44 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# ---------------------------------------------------------------
+# Go (https://github.com/github/gitignore/blob/main/Go.gitignore)
+# ---------------------------------------------------------------
+# Binaries
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+bin/
+
+# Test binary, built with `go test -c`
+*.test
+
+# Output of the go coverage tool
+*.out
+*.coverprofile
+coverage.html
+
+# Dependency directories (uncomment if you vendor)
+# vendor/
+
+# Go workspace file
+go.work
+go.work.sum
+
+# ---------------------------------------------------------------
+# scene-composer
+# ---------------------------------------------------------------
+# Server runtime data: works, presets, generated images, engine settings (node tokens)
+server/*/data/
+
+# Web build output
+web/dist/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+*.swp

@@ -1,9 +1,9 @@
 // 오른쪽 패널: 작업(열린 탭) / 리소스(소스 폴더 트리) / 프리셋
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useStore, setActive, newWork, renameWork, setEditWork, openTab, selectAssetImage, reloadLibrary, presetsDo, pfPath, setSelPF, flash, deleteWork, wfDo, moveWork, moveWFolder, delWFolder, addSource, removeSource, setSourceAlias, setTempDir, getPrefs, setPrefs, resetLayout, type Prefs } from '../../store';
+import { useStore, railClick, setActive, newWork, renameWork, setEditWork, openTab, selectAssetImage, reloadLibrary, presetsDo, pfPath, setSelPF, flash, deleteWork, wfDo, moveWork, moveWFolder, delWFolder, addSource, removeSource, setSourceAlias, setTempDir, getPrefs, setPrefs, resetLayout, type Prefs } from '../../store';
 import { dragProps, useDrop, InlineInput, Confirm2, Svg, ICON } from '../common';
 import { TabClose, useTabLabel } from '../../App';
-import { KINDS, type Asset, type Preset, type Tab } from '../../types';
+import { KINDS, type Asset, type Preset, type Tab, type Work } from '../../types';
 import { extOf, fmtBytes } from '../../lib/images';
 import { abs, api, BASE, BUILD_BASE, setServer, type DirList } from '../../api';
 import { uid } from '../../lib/work';
@@ -11,6 +11,12 @@ import { useT, useLang, setLang, LANGS } from '../../i18n';
 import S from '../../i18n/side';
 import C from '../../i18n/common';
 import { EngineSettings, EngineSummary, useEngineConf } from './EngineSettings';
+
+/** 패널 접기 (오른쪽 아이콘 줄만 남김) */
+function SideClose() {
+  const t = useT(S);
+  return <button className="sideclose" title={t('side.close')} onClick={() => railClick(useStore.getState().panel)}>»</button>;
+}
 
 export function SidePanel() {
   const panel = useStore(s => s.panel);
@@ -27,7 +33,7 @@ function WorkPanel() {
   const setAcc = (k: string, v: boolean) => { localStorage.setItem('scene-composer.acc.' + k, v ? '1' : '0'); rerender(x => x + 1); };
   return (
     <>
-      <div className="sidehead"><span>{tt('work.head')}</span>
+      <div className="sidehead"><SideClose /><span>{tt('work.head')}</span>
         <span className="hic"><button title={tt('work.newTitle')} onClick={() => newWork()}><Svg d={ICON.newWork} /></button></span></div>
       <div className="sidebody accs">
         <Acc id="open" title={tt('work.secOpen')} n={works.length + others.length} setAcc={setAcc}>
@@ -63,6 +69,9 @@ function ClosedWorks({ open, edit, setEdit }: { open: string[]; edit: string | n
   const [fold, setFold] = useState<Record<string, boolean>>({});
   const list = Object.values(all).filter(w => !open.includes(w.id)).sort((a, b) => a.title.localeCompare(b.title, 'ko'));
   const where = (wid: string) => wf.folders.some(f => f.id === wf.in[wid]) ? wf.in[wid] : null;   // 없어진 폴더면 맨 위
+  // 폴더 안의 작업 · 폴더를 끄는 중이면 맨 위에 「폴더에서 꺼내기」 자리를 보여 줌
+  const drag = useStore(s => s.drag);
+  const inFolder = !!drag && ((drag.t === 'work' && !!where(drag.workId)) || (drag.t === 'wfolder' && !!wf.folders.find(f => f.id === drag.folderId)?.parent));
   const root = useDrop(d => d.t === 'work' || d.t === 'wfolder', d => { if (d.t === 'work') moveWork(d.workId, null); if (d.t === 'wfolder') moveWFolder(d.folderId, null); });
   const rows = (parent: string | null, dep: number): ReactNode[] => [
     ...wf.folders.filter(f => f.parent === parent).sort((a, b) => a.name.localeCompare(b.name, 'ko')).map(f => {
@@ -71,23 +80,31 @@ function ClosedWorks({ open, edit, setEdit }: { open: string[]; edit: string | n
       return <WFolderRow key={f.id} id={f.id} name={f.name} n={n} dep={dep} open={isOpen} toggle={() => setFold(o => ({ ...o, [f.id]: !isOpen }))} edit={edit === f.id} setEdit={setEdit}>
         {isOpen && rows(f.id, dep + 1)}</WFolderRow>;
     }),
-    ...list.filter(w => where(w.id) === parent).map(w => (
-      <div key={w.id} className="ot closed" style={{ paddingLeft: 6 + dep * 14 }} {...dragProps({ t: 'work', workId: w.id })}
-        onClick={() => openTab({ id: 'w-' + w.id, type: 'work', workId: w.id })} title={t('work.closedOpen')}>
-        <span>🎬</span><span className="nm">{w.title}</span>
-        <small className="muted">{t('work.steps', { n: w.steps.length })}</small>
-        <span className="ract"><Confirm2 armed={t('work.delArmed')} title={t('work.delTitle')} onConfirm={() => deleteWork(w.id)}>🗑</Confirm2></span>
-      </div>
-    )),
+    ...list.filter(w => where(w.id) === parent).map(w => <ClosedRow key={w.id} w={w} dep={dep} folder={parent} />),
   ];
   return (
     <div className={`wtree ${root.over ? 'over' : ''}`} {...root.props}>
+      {inFolder && <div className={`wout ${root.over ? 'over' : ''}`}>{t('work.dropOut')}</div>}
       {rows(null, 0)}
       {!list.length && !wf.folders.length && <div className="hint">{t('work.closedEmpty')}</div>}
       <div className="hint">{t('work.closedHint')}</div>
     </div>
   );
 }
+/** 닫은 작업 한 줄. 다른 작업을 이 줄에 놓으면 이 줄과 같은 폴더로 옮김 */
+function ClosedRow({ w, dep, folder }: { w: Work; dep: number; folder: string | null }) {
+  const t = useT(S);
+  const drop = useDrop(d => d.t === 'work' && d.workId !== w.id, d => { if (d.t === 'work') moveWork(d.workId, folder); });
+  return (
+    <div className={`ot closed ${drop.over ? 'over' : ''}`} style={{ paddingLeft: 6 + dep * 14 }} {...dragProps({ t: 'work', workId: w.id })} {...drop.props}
+      onClick={() => openTab({ id: 'w-' + w.id, type: 'work', workId: w.id })} title={t('work.closedOpen')}>
+      <span>🎬</span><span className="nm">{w.title}</span>
+      <small className="muted">{t('work.steps', { n: w.steps.length })}</small>
+      <span className="ract"><Confirm2 armed={t('work.delArmed')} title={t('work.delTitle')} onConfirm={() => deleteWork(w.id)}>🗑</Confirm2></span>
+    </div>
+  );
+}
+
 function WFolderRow({ id, name, n, dep, open, toggle, edit, setEdit, children }: { id: string; name: string; n: number; dep: number; open: boolean; toggle: () => void; edit: boolean; setEdit: (v: string | null) => void; children: ReactNode }) {
   const t = useT(S);
   const drop = useDrop(d => d.t === 'work' || (d.t === 'wfolder' && d.folderId !== id), d => { if (d.t === 'work') moveWork(d.workId, id); if (d.t === 'wfolder') moveWFolder(d.folderId, id); });
@@ -131,7 +148,7 @@ function ResourcePanel() {
   const pose = useMemo(() => ({ t: 'sample' as const, key: 'pose' }), []);
   return (
     <>
-      <div className="sidehead"><span>{t('res.head')} <small>{t('res.assets', { n: assets.length })}</small></span>
+      <div className="sidehead"><SideClose /><span>{t('res.head')} <small>{t('res.assets', { n: assets.length })}</small></span>
         <span className="hic"><button title={t('res.rescan')} onClick={() => { reloadLibrary(); flash(t('res.rescanned')); }}><Svg d={ICON.reload} /></button></span></div>
       <div className="sidebody">
         <input className="search" placeholder={t('res.search')} value={q} onChange={e => setQ(e.target.value)} />
@@ -201,7 +218,7 @@ function PresetPanel() {
   const rootDrop = useDrop(d => d.t === 'preset', d => d.t === 'preset' && presetsDo(s => { const p = s.presets.find(x => x.id === d.presetId); if (p) p.folder = null; }));
   return (
     <>
-      <div className="sidehead"><span>{t('pre.head')} <small>{t('pre.count', { n: presets.length })}</small></span>
+      <div className="sidehead"><SideClose /><span>{t('pre.head')} <small>{t('pre.count', { n: presets.length })}</small></span>
         <span className="hic">
           <button title={t('pre.newPresetTitle', { path: pfPath(folders, sel) })} onClick={newPreset}><Svg d={ICON.newFile} /></button>
           <button title={t('pre.newFolderTitle', { path: pfPath(folders, sel) })} onClick={newFolder}><Svg d={ICON.newFolder} /></button>
@@ -280,8 +297,8 @@ function SettingsPanel() {
   const srvDirty = srv.trim().replace(/\/$/, '') !== BASE;
   return (
     <>
-      <div className="sidehead"><span>{t('set.head')}</span>
-        <span className="hic"><button className="txt" title={t('set.toggleAllTitle')} onClick={() => { const any = ['lang', 'res', 'save', 'engine', 'server', 'view', 'new'].some(k => localStorage.getItem('scene-composer.set.' + k) !== '0'); ['lang', 'res', 'save', 'engine', 'server', 'view', 'new'].forEach(k => localStorage.setItem('scene-composer.set.' + k, any ? '0' : '1')); setRev(r => r + 1); }}>{t('set.toggleAll')}</button></span></div>
+      <div className="sidehead"><SideClose /><span>{t('set.head')}</span>
+        <span className="hic"><button className="txt" title={t('set.toggleAllTitle')} onClick={() => { const any = SET_IDS.some(k => localStorage.getItem(SET_KEY + k) === '1'); SET_IDS.forEach(k => localStorage.setItem(SET_KEY + k, any ? '0' : '1')); setRev(r => r + 1); }}>{t('set.toggleAll')}</button></span></div>
       <div className="sidebody setp" key={rev}>
         <SetSec id="lang" icon={ICON.globe} title={t('set.langTitle')} sum={tc(`lang.${lang}`)}>
         <div className="setrow"><div className="seg2">{LANGS.map(l =>
@@ -365,9 +382,11 @@ function SettingsPanel() {
 }
 
 /** 설정의 묶음 하나: 머리를 누르면 펼치고 접음 (Chrome 설정처럼). 펼침 상태는 이 브라우저에 기억 */
+/** 설정 칸 열림 상태 (이 브라우저). 처음에는 모두 닫힘: 연 칸만 '1' 로 기억 */
+const SET_KEY = 'scene-composer.setOpen.', SET_IDS = ['lang', 'res', 'save', 'engine', 'server', 'view', 'new'];
 function SetSec({ id, icon, title, sum, children }: { id: string; icon: string; title: string; sum: React.ReactNode; children: React.ReactNode }) {
-  const key = 'scene-composer.set.' + id;
-  const [open, setOpen] = useState(() => localStorage.getItem(key) !== '0');
+  const key = SET_KEY + id;
+  const [open, setOpen] = useState(() => localStorage.getItem(key) === '1');
   const tog = () => setOpen(o => { localStorage.setItem(key, o ? '0' : '1'); return !o; });
   return (
     <section className={`setsec ${open ? 'open' : ''}`}>

@@ -30,7 +30,7 @@ export function Stage({ wid, peek, setPeek }: { wid: string; peek: Peek | null; 
   const only = !shows(w, 'input') && !res2;
   const side = !!res && u.cmpMode === 'side' && !u.origin && !peek && !only;
   const viewing = !!res && !u.origin && !u.overview && !peek;
-  const onOrigin = u.origin && !u.overview && !peek;   // 원본 화면: 그리면 바로 "모든 단계 빼기"
+  const onOrigin = u.origin && !u.overview && !peek;   // 원본 화면: 그리면 바로 "보호 영역"
   const [hold, setHold] = useState(false);
   const cv = useRef<HTMLCanvasElement>(null), ov = useRef<HTMLCanvasElement>(null), box = useRef<HTMLDivElement>(null);
   type Draft = { kind: Shape | 'lasso'; a?: Pt; b?: Pt; pts?: Pt[] } | null;
@@ -43,14 +43,16 @@ export function Stage({ wid, peek, setPeek }: { wid: string; peek: Peek | null; 
     const c = cv.current!, g = c.getContext('2d')!; c.width = side ? W * 2 + 16 : W; c.height = H;
     g.fillStyle = '#0e1014'; g.fillRect(0, 0, c.width, H);
     const left = imgRes2 ? imgRes : imgIn, right = imgRes2 || imgRes;
+    // 결과는 비율을 지켜 무대 안에 맞춤 (단계에서 다른 크기를 고르면 작업 크기와 비율이 다를 수 있음. 같으면 꽉 참)
+    const fit = (im: HTMLImageElement, x0 = 0) => { const k = Math.min(W / im.naturalWidth, H / im.naturalHeight), dw = im.naturalWidth * k, dh = im.naturalHeight * k; g.drawImage(im, x0 + (W - dw) / 2, (H - dh) / 2, dw, dh); };
     if (peek) { if (imgPeek) { const k = Math.min(W / imgPeek.naturalWidth, H / imgPeek.naturalHeight), dw = imgPeek.naturalWidth * k, dh = imgPeek.naturalHeight * k; g.drawImage(imgPeek, (W - dw) / 2, (H - dh) / 2, dw, dh); } }
     else if (u.origin || u.overview) { if (imgBg) g.drawImage(imgBg, 0, 0, W, H); }
     else if (inUrl === undefined) { if (imgBg) { g.globalAlpha = .45; g.drawImage(imgBg, 0, 0, W, H); g.globalAlpha = 1; } }
     else if (!viewing || !right) { if (imgIn) g.drawImage(imgIn, 0, 0, W, H); }
-    else if (only) g.drawImage(right, 0, 0, W, H);
-    else if (side) { if (left) g.drawImage(left, 0, 0, W, H); g.drawImage(right, W + 16, 0, W, H); }
-    else if (u.cmpMode === 'hold') { const im = hold ? left : right; if (im) g.drawImage(im, 0, 0, W, H); }
-    else { g.drawImage(right, 0, 0, W, H); if (left) { g.save(); g.beginPath(); g.rect(0, 0, W * u.split, H); g.clip(); g.drawImage(left, 0, 0, W, H); g.restore(); } }
+    else if (only) fit(right);
+    else if (side) { if (left) fit(left); fit(right, W + 16); }
+    else if (u.cmpMode === 'hold') { const im = hold ? left : right; if (im) fit(im); }
+    else { fit(right); if (left) { g.save(); g.beginPath(); g.rect(0, 0, W * u.split, H); g.clip(); g.fillStyle = '#0e1014'; g.fillRect(0, 0, W, H); fit(left); g.restore(); } }
     // 마스크 보기 (흑백 / 밖 어둡게)
     const o = ov.current!, og = o.getContext('2d')!; o.width = c.width; o.height = H; og.clearRect(0, 0, o.width, H);
     if (!viewing && !side && !peek && !u.origin && !u.overview && inUrl !== undefined && shows(w, 'regions')) {
@@ -73,7 +75,7 @@ export function Stage({ wid, peek, setPeek }: { wid: string; peek: Peek | null; 
       if (draft?.kind === 'poly' && k === 'backspace') { setDraft(d => d && d.pts && d.pts.length > 1 ? { ...d, pts: d.pts.slice(0, -1) } : null); return; }
       if ((k === 'delete' || k === 'backspace') && u.selR) { const id = u.selR; updateWork(wid, x => { x.regions = x.regions.filter(r => r.id !== id); x.ui.selR = null; }); flash(tr(stageNS, 'flash.regionDeleted')); return; }
       const t = ({ v: 'select', r: 'rect', e: 'ellipse', p: 'poly', a: 'lasso' } as Record<string, Tool>)[k];
-      if (t && !e.ctrlKey && !e.metaKey) ui(wid, x => { x.tool = t; });
+      if (t && !e.ctrlKey && !e.metaKey) { setPeek(null); ui(wid, x => { x.tool = t; }); }
     };
     const ku = (e: KeyboardEvent) => { if (e.key === ' ') setHold(false); };
     addEventListener('keydown', kd); addEventListener('keyup', ku);
@@ -85,12 +87,12 @@ export function Stage({ wid, peek, setPeek }: { wid: string; peek: Peek | null; 
   };
   const addRegion = (r: Omit<Region, 'id' | 'step' | 'op'>) => {
     const id = uid('g');
-    if (onOrigin && !sharedRegions(w)) {
+    if (!sharedRegions(w) && (onOrigin || (u.op === 'keep' && shows(w, 'keeps')))) {
       updateWork(wid, x => { x.regions.push({ id, step: '*', op: 'cut', ...r }); x.ui.selR = id; });
       return flash(tr(stageNS, 'flash.keepAdded'));
     }
     // 표정: 영역은 모든 단계가 같이 씀
-    updateWork(wid, x => { x.regions.push({ id, step: sharedRegions(x) ? SHARED : x.steps[x.ui.cur].id, op: sharedRegions(x) && onOrigin ? 'add' : x.ui.op, ...r }); x.ui.selR = id; });
+    updateWork(wid, x => { x.regions.push({ id, step: sharedRegions(x) ? SHARED : x.steps[x.ui.cur].id, op: sharedRegions(x) && onOrigin ? 'add' : x.ui.op === 'keep' ? 'add' : x.ui.op, ...r }); x.ui.selR = id; });
     if (sharedRegions(w)) return flash(tr(stageNS, 'flash.sharedAdded'));
     flash(tr(stageNS, 'flash.regionAdded', { op: tr(stageNS, u.op === 'add' ? 'op.add' : 'op.cut'), n: u.cur + 1 }));
   };
@@ -163,10 +165,12 @@ export function Stage({ wid, peek, setPeek }: { wid: string; peek: Peek | null; 
     return r.op === 'add' ? `＋ ${st.item?.name || tt('tag.noItem')}${r.memo ? ' · ' + r.memo : ''}` : '－ ' + regionLabel(w, r);
   };
 
+  const canKeep = shows(w, 'keeps') && !sharedRegions(w);
+  const dop = canKeep && (onOrigin || u.op === 'keep') ? 'keep' : u.op === 'keep' ? 'add' : u.op;   // 그리는 중 테두리 색
   const label = peek ? tt('label.peek', { label: peek.label }) : u.overview ? tt('label.overview') : u.origin ? tt(sharedRegions(w) ? 'label.originShared' : isVariant(w) ? 'label.originBase' : shows(w, 'keeps') ? 'label.origin' : 'label.originPlain', { name: w.bg ? w.bg.name : tt('label.blank') })
     : inUrl === undefined ? tt('label.waiting', { n: u.cur + 1, prev: u.cur })
     : viewing ? ''
-    : tt('label.input', { n: u.cur + 1, op: tt(u.op === 'add' ? 'op.add' : 'op.cut') });
+    : tt('label.input', { n: u.cur + 1, op: tt(u.op === 'add' ? 'op.add' : u.op === 'keep' && canKeep ? 'op.keep' : 'op.cut') });
 
   return (
     <div className="stagewrap">
@@ -174,10 +178,12 @@ export function Stage({ wid, peek, setPeek }: { wid: string; peek: Peek | null; 
         <button className={`wsave ${dirty ? 'draft' : ''}`} title={tt(dirty ? 'save.draft' : 'save.done')} onClick={() => commitWork(wid)}><Svg d={ICON.save} size={18} /></button>
         {shows(w, 'regions') && <>
         <div className="tsep2" />
-        {TOOLS.map(t => <button key={t.t} className={u.tool === t.t ? 'on' : ''} title={tt(t.tip)} onClick={() => { setDraft(null); ui(wid, x => { x.tool = t.t; }); }}>{t.ic}</button>)}
+        {TOOLS.map(t => <button key={t.t} className={u.tool === t.t ? 'on' : ''} title={tt(t.tip)} onClick={() => { setDraft(null); setPeek(null); ui(wid, x => { x.tool = t.t; }); }}>{t.ic}</button>)}
         <div className="tsep2" />
-        <button className={`op add ${u.op === 'add' ? 'on' : ''}`} title={tt('op.addTip')} onClick={() => ui(wid, x => { x.op = 'add'; })}>＋</button>
-        <button className={`op cut ${u.op === 'cut' ? 'on' : ''}`} title={tt('op.cutTip')} onClick={() => ui(wid, x => { x.op = 'cut'; })}>－</button>
+        {/* 원본 화면: 그리면 늘 보호 영역이라 🔒 하나만. 단계 화면: ＋ 더하기 · － 빼기 · 🔒 보호 */}
+        {!onOrigin && <button className={`op add ${u.op === 'add' ? 'on' : ''}`} title={tt('op.addTip')} onClick={() => { setPeek(null); ui(wid, x => { x.op = 'add'; }); }}>＋</button>}
+        {!onOrigin && <button className={`op cut ${u.op === 'cut' ? 'on' : ''}`} title={tt('op.cutTip')} onClick={() => { setPeek(null); ui(wid, x => { x.op = 'cut'; }); }}>－</button>}
+        {canKeep && <button className={`op keep ${onOrigin || u.op === 'keep' ? 'on' : ''}`} title={tt('op.keepTip')} onClick={() => { setPeek(null); if (!onOrigin) ui(wid, x => { x.op = 'keep'; }); }}>🔒</button>}
         </>}
       </div>
       <div className="stagecol">
@@ -195,9 +201,9 @@ export function Stage({ wid, peek, setPeek }: { wid: string; peek: Peek | null; 
               })}
               {draft && (draft.kind === 'rect' || draft.kind === 'ellipse') && draft.a && draft.b && (() => {
                 const x = Math.min(draft.a.x, draft.b.x) * W, y = Math.min(draft.a.y, draft.b.y) * H, ww = Math.abs(draft.a.x - draft.b.x) * W, hh = Math.abs(draft.a.y - draft.b.y) * H;
-                return draft.kind === 'rect' ? <rect className={`rg ${u.op} draft`} x={x} y={y} width={ww} height={hh} /> : <ellipse className={`rg ${u.op} draft`} cx={x + ww / 2} cy={y + hh / 2} rx={ww / 2} ry={hh / 2} />;
+                return draft.kind === 'rect' ? <rect className={`rg ${dop} draft`} x={x} y={y} width={ww} height={hh} /> : <ellipse className={`rg ${dop} draft`} cx={x + ww / 2} cy={y + hh / 2} rx={ww / 2} ry={hh / 2} />;
               })()}
-              {draft?.pts && <polyline className={`rg ${u.op} draft`} points={[...draft.pts, ...(draft.kind === 'poly' && draft.b ? [draft.b] : [])].map(p => `${p.x * W},${p.y * H}`).join(' ')} />}
+              {draft?.pts && <polyline className={`rg ${dop} draft`} points={[...draft.pts, ...(draft.kind === 'poly' && draft.b ? [draft.b] : [])].map(p => `${p.x * W},${p.y * H}`).join(' ')} />}
               {draft?.kind === 'poly' && draft.pts!.map((p, i) => <circle key={i} className="vdot" cx={p.x * W} cy={p.y * H} r={i === 0 ? 7 : 4} />)}
             </svg>
             {vis.map(r => { const b = bbox(r); return <div key={r.id} className={`tag ${cls(r)}`} style={{ left: b.x * 100 + '%', top: b.y * 100 + '%' }}>{tagOf(r)}</div>; })}

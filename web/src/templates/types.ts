@@ -3,7 +3,7 @@ import type { Freedom, Preset, Step, Work } from '../types';
 
 /** 화면 칸(모듈) — 템플릿마다 보일 칸을 고름
  *  bg        원본의 배경(기준 그림) 칸 · 무대에 배경 끌어 놓기
- *  keeps     원본의 "모든 단계 빼기" 칸
+ *  keeps     원본의 "보호 영역" 칸 (어느 단계에서도 그대로 둘 자리)
  *  regions   무대의 영역 도구 · 단계의 마스크 칸
  *  input     단계의 입력 그림 칸
  *  item      넣을 것(대상 하나) + 그 대상의 참고 그림
@@ -50,6 +50,7 @@ export interface TemplateAddon {
   shared?: boolean;            // 영역을 모든 단계가 같이 씀 (표정: 얼굴 영역 한 번)
   next?: string[];             // 결과 아래 "다음" 칸에 나올 템플릿 id
   size?: { w: number; h: number };   // 처음 그림 크기
+  keepSize?: boolean;                // 기준 그림 · 배경을 넣어도 size 를 그대로 둠 (행동: 가로로 긴 시트를 넣어도 전신이 안 잘리게 정사각)
   dropStart?: boolean;         // 카드에 그림을 끌어 놓으면 그 그림을 배경 · 기준 그림으로 바로 시작
   chips?: Chip[];              // variants 칸의 고르기 칩
   options?: AddonOption[];     // 카드의 체크 상자

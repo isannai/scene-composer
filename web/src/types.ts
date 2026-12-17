@@ -99,11 +99,15 @@ export interface Step {
   usePre: boolean;
   presetsOff?: string[];     // 작업 프리셋 중 이 단계에서 끈 것 (프리셋은 원본에서만 넣고 뺌)
   prompt: string;
-  method: Method;
+  method: Method;            // 예전 「보낼 방법」 (지금은 안 씀)
+  noMask?: boolean;          // 마스크 없이 보냄: 그림 전체가 바뀜, 보호 영역만 서버가 되돌림
   count: number;
   seedMode: 'rand' | 'fix';
+  /** 노드가 그릴 크기 ('1536x1024'). 없으면 노드 기본 크기. 마스크로 고치는 단계에서는 안 씀 (위치가 어긋남) */
+  genSize?: string;
   seed: number | null;
   results: Result[];
+  fails?: { n: number; reason: string; remote?: string }[];   // 이번 생성에서 실패한 칸 (n = 몇 번째 칸, 이유는 노드가 준 그대로)
   pick: number | null;
   status: 'idle' | 'gen';
   progress: number;
@@ -121,7 +125,7 @@ export interface WorkUi {
   viewRes: number | null;     // 무대에서 보는 결과
   cmp2: number | null;        // 결과끼리 비교
   tool: Tool;
-  op: Op;
+  op: Op | 'keep';           // 그리면 만들어지는 영역: 더하기 · 빼기 · 보호(모든 단계)
   maskView: MaskView;
   cmpMode: CmpMode;
   split: number;

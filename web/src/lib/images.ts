@@ -52,3 +52,21 @@ export function poseSample(): string {
   g.fillStyle = '#2c2c2c'; g.beginPath(); g.arc(64, 46, 8, 0, 7); g.fill();
   return c.toDataURL();
 }
+
+/** 동작 그림을 회색 실루엣으로: 자세만 남기고 옷 · 관절 · 재질을 지움.
+ *  자세한 동작 그림(옷 입은 마네킹 등)을 그대로 보내면 AI 가 그 몸과 옷까지 따라 그림 (2026-12-17 시험: 실루엣으로 바꾸니 기준 인물 모습이 유지됨).
+ *  배경이 흰 그림일 때만 바꿈 (테두리의 90% 이상이 밝은 색). 배경이 있는 그림은 실루엣이 안 나오므로 그대로 돌려줌 */
+export async function poseSilhouette(url: string): Promise<string> {
+  const im = await loadImage(url);
+  const k = Math.min(1, 1024 / Math.max(im.naturalWidth, im.naturalHeight)), W = Math.round(im.naturalWidth * k), H = Math.round(im.naturalHeight * k);
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d')!;
+  g.drawImage(im, 0, 0, W, H);
+  const d = g.getImageData(0, 0, W, H), a = d.data, light = (i: number) => Math.min(a[i], a[i + 1], a[i + 2]) > 215;
+  let n = 0, lit = 0;
+  for (let x = 0; x < W; x += 4) { for (const y of [0, H - 1]) { n++; if (light((y * W + x) * 4)) lit++; } }
+  for (let y = 0; y < H; y += 4) { for (const x of [0, W - 1]) { n++; if (light((y * W + x) * 4)) lit++; } }
+  if (lit / n < 0.9) return url;
+  for (let i = 0; i < a.length; i += 4) { const v = light(i) ? 255 : 128; a[i] = a[i + 1] = a[i + 2] = v; a[i + 3] = 255; }
+  g.putImageData(d, 0, 0);
+  return c.toDataURL('image/png');
+}

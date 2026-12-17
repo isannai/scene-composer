@@ -16,6 +16,7 @@ export default defineNS({
     'step.empty': '빈 단계',
     'region.add': v => `더하기 ${v.n}`,
     'region.cut': v => `빼기 ${v.n}`,
+    'region.keep': v => `보호 ${v.n}`,
     // 그림 번호 목록 (생성 기록)
     'input.input': v => `그림 1 · 입력 · ${v.label}`,
     'input.ref': v => `그림 ${v.n} · ${v.name} (${v.path})`,
@@ -48,6 +49,7 @@ export default defineNS({
     'step.empty': 'Empty step',
     'region.add': v => `Add ${v.n}`,
     'region.cut': v => `Cut ${v.n}`,
+    'region.keep': v => `Protected ${v.n}`,
     'input.input': v => `Image 1 · input · ${v.label}`,
     'input.ref': v => `Image ${v.n} · ${v.name} (${v.path})`,
     'input.extra': v => `Image ${v.n} · ${v.name} (${v.use}) · ${v.path}`,

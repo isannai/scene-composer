@@ -1,0 +1,13 @@
+{
+  "name": "scene-composer",
+  "private": true,
+  "description": "맨 위에서 실행: npm start = 화면 빌드 후 5181 하나로 서버 + 화면 · npm run dev = 화면 개발 서버(5180, 고치면 바로 반영) + 서버(5181)",
+  "scripts": {
+    "start": "npm --prefix server start",
+    "dev": "node scripts/dev.mjs",
+    "server": "npm --prefix server/nodejs run dev",
+    "web": "npm --prefix web run dev",
+    "build": "npm --prefix web run build",
+    "typecheck": "npm --prefix server/nodejs run typecheck && npm --prefix web run typecheck"
+  }
+}

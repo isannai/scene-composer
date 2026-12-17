@@ -1,0 +1,10 @@
+{
+  "name": "scene-composer-server",
+  "private": true,
+  "description": "server/ 에서 바로 실행: 화면을 빌드한 뒤 5181 하나로 서버 + 화면을 띄움. 실제 서버는 nodejs/",
+  "scripts": {
+    "dev": "npm --prefix ../web run build && npm --prefix nodejs run dev",
+    "start": "npm --prefix ../web run build && npm --prefix nodejs start",
+    "typecheck": "npm --prefix nodejs run typecheck"
+  }
+}

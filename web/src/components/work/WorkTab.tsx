@@ -18,8 +18,9 @@ export function WorkTab({ wid }: { wid: string }) {
   const t = useT(wtNS);
   const exists = useStore(s => !!s.works[wid]), picking = useStore(s => !!s.works[wid]?.picking);
   const [peek, setPeek] = useState<Peek | null>(null);
-  // 단계 · 원본 · 모든 단계 영역 보기로 화면을 바꾸면 크게 보기는 끔 (남아 있으면 바뀐 화면을 가림)
-  const view = useStore(st => { const u = st.works[wid]?.ui; return u ? `${u.origin}|${u.cur}|${u.overview}` : ''; });
+  // 무대 화면을 바꾸는 상태(단계 · 원본 · 모든 단계 영역 보기 · 결과 보기 · 비교 · 영역 보기 · 고른 영역 · 도구)가 바뀌면
+  // 크게 보기(peek)는 끔. 크게 보기는 무대에서 무엇보다 먼저 그려져서, 남아 있으면 바뀐 화면을 가림
+  const view = useStore(st => { const u = st.works[wid]?.ui; return u ? [u.origin, u.cur, u.overview, u.viewRes, u.cmp2, u.maskView, u.selR, u.tool, u.op].join('|') : ''; });
   useEffect(() => { setPeek(null); }, [view]);
   const [stageH, setStageH] = useState(() => Number(localStorage.getItem(SPLIT_KEY)) || 50);
   const [stepsW, setStepsW] = useState(() => Math.min(420, Math.max(250, Number(localStorage.getItem(STEPS_KEY)) || 250)));
@@ -47,21 +48,21 @@ export function WorkTab({ wid }: { wid: string }) {
       <Stage wid={wid} peek={peek} setPeek={setPeek} />
       <div className="vsplit" title={t('split.stageTip')} onPointerDown={onSplit} onDoubleClick={() => { setStageH(50); localStorage.setItem(SPLIT_KEY, '50'); }} />
       <div className="lower">
-        <StepList wid={wid} />
+        <StepList wid={wid} unpeek={() => setPeek(null)} />
         <div className="hsplit" title={t('split.stepsTip')} onPointerDown={onSplitW} onDoubleClick={() => { setStepsW(250); localStorage.setItem(STEPS_KEY, '250'); }} />
-        <Detail wid={wid} setPeek={setPeek} />
+        <Detail wid={wid} setPeek={setPeek} peeking={!!peek} />
       </div>
     </div>
   );
 }
 
-function StepList({ wid }: { wid: string }) {
+function StepList({ wid, unpeek }: { wid: string; unpeek: () => void }) {
   const t = useT(wtNS);
   const w = useStore(s => s.works[wid])!, u = w.ui;
-  const go = (i: number) => ui(wid, x => { if (x.cur !== i) { x.cur = i; x.viewRes = null; x.cmp2 = null; x.selR = null; } x.origin = false; x.overview = false; });
+  const go = (i: number) => { unpeek(); ui(wid, x => { if (x.cur !== i) { x.cur = i; x.viewRes = null; x.cmp2 = null; x.selR = null; } x.origin = false; x.overview = false; }); };
   return (
     <div className="steps">
-      <OriginRow wid={wid} />
+      <OriginRow wid={wid} unpeek={unpeek} />
       {shows(w, 'input') && <div className="arrow">{t(isVariant(w) ? 'steps.arrowAll' : 'steps.arrow')}</div>}
       {w.steps.map((s, i) => <StepRow key={s.id} wid={wid} i={i} on={!u.origin && u.cur === i} go={() => go(i)} />)}
       <AddStepRow wid={wid} />
@@ -90,7 +91,7 @@ export function presetsIn(folderId: string): string[] {
   return presets.filter(p => p.folder && ids.has(p.folder)).map(p => p.id);
 }
 
-function OriginRow({ wid }: { wid: string }) {
+function OriginRow({ wid, unpeek }: { wid: string; unpeek: () => void }) {
   const t = useT(wtNS);
   const w = useStore(s => s.works[wid])!;
   const drop = useDrop(d => d.t === 'preset' || d.t === 'pfolder' || ((d.t === 'asset' || d.t === 'image') && useStore.getState().assets.find(a => a.id === d.assetId)?.kind === 'background'), d => {
@@ -98,7 +99,7 @@ function OriginRow({ wid }: { wid: string }) {
     if (d.t === 'asset' || d.t === 'image') { const a = useStore.getState().assets.find(x => x.id === d.assetId)!; setBg(wid, a, d.t === 'image' ? d.file : undefined); }
   });
   return (
-    <div className={`li orig ${w.ui.origin ? 'on' : ''} ${drop.over ? 'over' : ''}`} {...drop.props} onClick={() => ui(wid, x => { x.origin = true; x.overview = false; x.viewRes = null; x.selR = null; })}>
+    <div className={`li orig ${w.ui.origin ? 'on' : ''} ${drop.over ? 'over' : ''}`} {...drop.props} onClick={() => { unpeek(); ui(wid, x => { x.origin = true; x.overview = false; x.viewRes = null; x.selR = null; }); }}>
       <span className="no">◎</span>
       {w.bg ? <img src={abs(w.bg.url)} /> : <span className="blankth">{t('origin.blankThumb')}</span>}
       <span className="nm">{t('origin.name')} <small>{w.bg ? w.bg.name : t('origin.blank', { w: w.size.w, h: w.size.h })}</small></span>

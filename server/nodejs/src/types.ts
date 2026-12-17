@@ -27,7 +27,11 @@ export interface AssetJson {
 export interface GenerateRequest {
   input: string | null;          // 그림 1 주소 (/art/… · /api/jobs/… · data:) — null = 글로 생성
   size: { w: number; h: number };
+  /** 노드가 그리는 크기 (단계에서 고름). 없으면 노드 기본 크기 */
+  genSize?: { w: number; h: number };
   mask: string | null;           // 흑백 마스크 PNG data URL
+  /** 보호 영역(흰 곳)을 결과에 원본(그림 1)으로 되돌려 붙임. 마스크 없이 보낼 때만 씀 (마스크가 있으면 마스크의 검은 곳으로 이미 지켜짐) */
+  keep?: string | null;
   images: string[];              // 그림 2, 3 …
   prompt: string;
   method: string;
@@ -36,6 +40,7 @@ export interface GenerateRequest {
   label?: string;                // 가짜 생성 그림에 쓸 이름 (넣을 것)
   strength?: number;             // 바꾸는 정도 0~1 (단계의 AI 자유도: 엄격 0.6 · 보통 0.85 · 자유 1)
   guidance?: number;             // 프롬프트를 따르는 정도 (엄격 5 · 보통 3.5 · 자유 2)
+  fill?: boolean;                // 칠한 자리에 새로 넣기: 그림 1의 마스크 자리를 흰색으로 칠해 보냄 (모델은 마스크를 못 봄)
 }
 
 export type ServerEvent =

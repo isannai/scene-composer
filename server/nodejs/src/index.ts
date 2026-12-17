@@ -7,7 +7,7 @@ import { HttpError, httpError } from './errors.ts';
 import { addSource, cancelPick, getSources, listDirs, pickFolderNative, removeSource, setAlias } from './sources.ts';
 import { artFile, patchAsset, saveImage, scan, setImageMemo } from './library.ts';
 import { deleteWork, getPresets, getWork, listWorks, putPresets, putWork } from './store.ts';
-import { addClient, emit, jobImageFile, startJob } from './jobs.ts';
+import { addClient, emit, jobImageFile, startJob, stopJob } from './jobs.ts';
 import { getEngineConf, putEngineConf, testNode } from './engine.ts';
 import { getSaveConf, saveToFolder, setTempDir } from './save.ts';
 
@@ -50,6 +50,7 @@ const routes: [string, RegExp, Handler][] = [
   ['PUT', /^\/api\/works\/([\w-]+)$/, async (q, r, m) => { putWork(m[1], await body(q)); json(r, 200, { ok: true }); }],
   ['DELETE', /^\/api\/works\/([\w-]+)$/, (_q, r, m) => { deleteWork(m[1]); json(r, 200, { ok: true }); }],
   ['POST', /^\/api\/generate$/, async (q, r) => json(r, 200, { jobId: startJob(await body(q)) })],
+  ['DELETE', /^\/api\/jobs\/([\w-]+)$/, (_q, r, m) => stopJob(m[1]) ? json(r, 200, { ok: true }) : json(r, 404, { error: 'No running job', code: 'JOB_NOT_RUNNING' })],
   ['GET', /^\/api\/events$/, (_q, r) => addClient(r)],
   ['GET', /^\/api\/jobs\/([\w-]+)\/(\d+)$/, (_q, r, m) => { const f = jobImageFile(m[1], +m[2]); return f ? sendFile(r, f, 'max-age=31536000, immutable') : json(r, 404, { error: 'Result not found', code: 'RESULT_NOT_FOUND' }); }],
   ['POST', /^\/api\/jobs\/([\w-]+)\/(\d+)\/save$/, async (q, r, m) => {

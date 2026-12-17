@@ -5,10 +5,11 @@ import type { Asset, AssetImage, GenInfo, PFolder, Preset, Work } from '../types
 export type StepRole = 'mid' | 'final';
 export interface SaveConf { tempDir: string; tempDefault?: boolean; lastDir: string; temp: { ok: boolean; count: number; bytes: number } | null }
 /** 생성 엔진 설정 (서버의 data/engine.json). token 은 가린 값(끝 4자리)만 옴 */
-export interface EngineNodeConf { id: string; name: string; hasToken: boolean; token: string }
+/** size = 노드 기본 크기, sizes = 단계에서 고를 수 있는 크기 목록 (설정에서 사람이 적음) */
+export interface EngineNodeConf { id: string; name: string; hasToken: boolean; token: string; size: string; sizes: string[] }
 export interface EngineConf { mode: 'mock' | 'isann'; isannd: string; service: string; main: string; nodes: EngineNodeConf[] }
 /** 저장할 때: token 이 없으면(undefined) 기존 토큰 유지, '' 면 지움 */
-export interface EngineNodePut { id: string; name: string; token?: string }
+export interface EngineNodePut { id: string; name: string; token?: string; size?: string; sizes?: string[] }
 export const SERVER_KEY = 'scene-composer.server';
 export const BUILD_BASE = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '');
 export const BASE = (localStorage.getItem(SERVER_KEY) || BUILD_BASE).trim().replace(/\/$/, '');
@@ -27,8 +28,12 @@ export interface Library { root: string; sources: SourceInfo[]; assets: Asset[] 
 export interface PresetsDoc { folders: PFolder[]; presets: Preset[]; workFolders?: { folders: PFolder[]; in: Record<string, string> } }   // workFolders = 작업 정리 폴더
 export interface GenerateRequest {
   input: string | null; size: { w: number; h: number }; mask: string | null; images: string[];
+  fill?: boolean;   // 칠한 자리에 새로 넣기 (서버가 그림 1의 마스크 자리를 흰색으로 칠해 보냄)
+  keep?: string | null;
   prompt: string; method: string; seeds: number[]; steps: number; label?: string;
-  strength?: number; guidance?: number;   // AI 자유도에서 정해짐 (바꾸는 정도 0~1 · 프롬프트 따르는 정도)
+  strength?: number; guidance?: number;
+  /** 노드가 그리는 크기 (단계에서 고름). 없으면 노드 기본 크기 */
+  genSize?: { w: number; h: number };   // AI 자유도에서 정해짐 (바꾸는 정도 0~1 · 프롬프트 따르는 정도)
 }
 export type ServerEvent =
   | { type: 'progress'; jobId: string; done: number; total: number }
@@ -75,6 +80,7 @@ export const api = {
   saveWork: (w: Work) => call('PUT', `/api/works/${enc(w.id)}`, w),
   deleteWork: (id: string) => call('DELETE', `/api/works/${enc(id)}`),
   generate: (req: GenerateRequest) => call<{ jobId: string }>('POST', '/api/generate', req),
+  stopJob: (jobId: string) => call<{ ok: boolean }>('DELETE', `/api/jobs/${encodeURIComponent(jobId)}`),
   /** 결과 저장: url 은 서버가 준 /api/jobs/{jobId}/{n} */
   saveResult: (jobUrl: string, p: { assetId: string; file: string; memo: string; gen: GenInfo }) =>
     call<{ path: string; image: AssetImage }>('POST', jobUrl + '/save', p),

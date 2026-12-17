@@ -6,9 +6,9 @@ import { tr, getLang } from '../i18n';
 import S from '../i18n/store';
 import { api, abs, ApiError, type ServerEvent, type SourceInfo, type SaveConf, type StepRole } from '../api';
 import { normKind, type Asset, type DragPayload, type Extra, type ItemRef, type Panel, type PFolder, type Preset, type Region, type Step, type Tab, type Template, type Use, type UseGroup, type Work, type WorkFolders } from '../types';
-import { exOrder, fullPrompt, genInfo, hasMask, inputUrl, isPerson, makeStep, maskCanvas, METHOD_KO, poseName, propUses, uid, isT2I, USES, FREEDOM, freedomOf, safeName } from '../lib/work';
-import { ADDONS, atext, isVariant, type Chip } from '../templates';
-import { poseSample } from '../lib/images';
+import { exOrder, fullPrompt, genInfo, inputUrl, isPerson, makeStep, maskCanvas, keepCanvas, sendsMask, sendsKeep, poseName, propUses, uid, isT2I, USES, FREEDOM, freedomOf, safeName, insertsItem } from '../lib/work';
+import { ADDONS, addonOf, atext, isVariant, type Chip } from '../templates';
+import { poseSample, poseSilhouette } from '../lib/images';
 
 export interface State {
   ready: boolean;
@@ -24,6 +24,7 @@ export interface State {
   tabs: Tab[];
   active: string | null;
   panel: Panel;
+  sideOpen: boolean;          // 오른쪽 패널 펼침 (아이콘 줄은 늘 보임)
   status: string;
   drag: DragPayload | null;
   dirtyTabs: Record<string, boolean>;
@@ -43,7 +44,7 @@ const LS = 'scene-composer.ui';
 
 export const useStore = create<State>()(immer(() => ({
   ready: false, error: null, root: '', sources: [], saveConf: { tempDir: '', lastDir: '', temp: null }, assets: [], folders: [], presets: [], works: {}, tabs: [], active: null,
-  panel: 'work' as Panel, status: '', drag: null, dirtyTabs: {}, askName: null, wf: { folders: [], in: {} }, saving: {}, unsaved: {}, jobs: {}, runs: {}, assetSel: {}, editWork: null, selPF: null, online: false,
+  panel: 'work' as Panel, sideOpen: true, status: '', drag: null, dirtyTabs: {}, askName: null, wf: { folders: [], in: {} }, saving: {}, unsaved: {}, jobs: {}, runs: {}, assetSel: {}, editWork: null, selPF: null, online: false,
 })));
 
 const set: Set = fn => useStore.setState(fn as any);
@@ -85,10 +86,10 @@ async function writeWork(wid: string) {
   savedT[wid] = window.setTimeout(() => set(s => { delete s.saving[wid]; }), 900);
 }
 function saveUi() {
-  const { tabs, active, panel } = get();
-  localStorage.setItem(LS, JSON.stringify({ tabs, active, panel }));
+  const { tabs, active, panel, sideOpen } = get();
+  localStorage.setItem(LS, JSON.stringify({ tabs, active, panel, sideOpen }));
 }
-useStore.subscribe((s, p) => { if (s.tabs !== p.tabs || s.active !== p.active || s.panel !== p.panel) saveUi(); });
+useStore.subscribe((s, p) => { if (s.tabs !== p.tabs || s.active !== p.active || s.panel !== p.panel || s.sideOpen !== p.sideOpen) saveUi(); });
 
 // ---------- 시작 ----------
 export async function boot() {
@@ -107,6 +108,7 @@ export async function boot() {
       if (!Array.isArray(ui?.tabs)) s.tabs = Object.values(s.works).map(w => ({ id: 'w-' + w.id, type: 'work' as const, workId: w.id }));
       s.active = ui?.active === HOME || s.tabs.some(t => t.id === ui?.active) ? ui.active : s.tabs[0]?.id || HOME;
       s.panel = ui?.panel || 'work';
+      s.sideOpen = ui?.sideOpen !== false;
       s.ready = true;
     });
     api.events(onEvent, ok => set(s => { s.online = ok; }));
@@ -168,13 +170,17 @@ function onEvent(e: ServerEvent) {
   if (e.type === 'image') updateWork(wid, w => { const s = w.steps.find(x => x.id === sid); if (s) s.results.push({ id: uid('r'), seed: e.seed, node: e.node, url: e.url, ...(e.remote ? { remote: e.remote } : {}) }); });
   if (e.type === 'remote') set(s => { const j = s.jobs[e.jobId]; if (j) (j.remote ??= {})[e.index] = { id: e.remoteId, status: e.status, ...(e.position != null ? { position: e.position } : {}) }; });
   if (e.type === 'progress') updateWork(wid, w => { const s = w.steps.find(x => x.id === sid); if (s) s.progress = e.done; }, false);
-  if (e.type === 'failed') flash(tr(S, 'flash.resultFailed', { n: e.index + 1, reason: e.reason }));
+  if (e.type === 'failed') {
+    const rid = get().jobs[e.jobId]?.remote?.[e.index]?.id;
+    updateWork(wid, w => { const s = w.steps.find(x => x.id === sid); if (s) (s.fails ??= []).push({ n: e.index + 1, reason: e.reason, ...(rid ? { remote: rid } : {}) }); });
+    flash(tr(S, 'flash.resultFailed', { n: e.index + 1, reason: e.reason }));
+  }
   if (e.type === 'done') {
     set(s => { delete s.jobs[e.jobId]; });
     let i = -1;
     updateWork(wid, w => { i = w.steps.findIndex(x => x.id === sid); const s = w.steps[i]; if (s) { s.status = 'idle'; s.stale = false; } });
     const w = get().works[wid]; if (!w || i < 0) return;
-    flash(tr(S, 'flash.genDone', { title: w.title, i: i + 1, n: w.steps[i].results.length }));
+    flash(tr(S, 'flash.genDone', { title: w.title, i: i + 1, n: w.steps[i].results.length, f: w.steps[i].fails?.length ?? 0 }));
     if (get().runs[wid]) {   // 전체 실행: 첫 결과를 고르고 다음 단계로
       if (w.steps[i].pick == null && w.steps[i].results.length) setPick(wid, i, 0, true);
       if (i + 1 < w.steps.length) generate(wid, i + 1); else { set(s => { delete s.runs[wid]; }); flash(tr(S, 'flash.runAllDone', { title: w.title })); }
@@ -246,7 +252,7 @@ export function fromResult(wid: string, i: number, k: number, tpl: Template = 's
   const id = newWork(atext(a, 'title', { title: src.title }) || src.title);
   applyTemplate(id, tpl);
   updateWork(id, w => {
-    w.size = { ...src.size };
+    if (!a.keepSize) w.size = { ...src.size };
     w.bg = { assetId: null, url: r.url, name: src.title, path: r.saved?.path || tr(S, 'tpl.unsavedPath', { title: src.title, i: i + 1, k: k + 1, seed: r.seed }) };
   });
   flash(tr(S, 'flash.fromResult', { k: k + 1, what: atext(a, 'what') || atext(a, 'name') }));
@@ -271,7 +277,8 @@ export function toggleChip(wid: string, c: Chip) {
   updateWork(wid, x => { if (x.steps.length === 1) { x.steps[0] = makeStep(); x.steps[0].freedom = ADDONS[x.tpl!]?.freedom ?? 'normal'; } else x.steps.splice(at, 1); x.ui.cur = Math.min(x.ui.cur, x.steps.length - 1); });
 }
 /** 직접 쓴 이름으로 단계 하나 (프롬프트는 단계에서 씀) */
-export function addVariantText(wid: string, name: string) { variantStep(wid, s => { s.variant = name; }); }
+/** 직접 쓴 표정 · 행동: 쓴 글을 그대로 프롬프트로 (비우면 AI 가 무엇을 할지 모름) */
+export function addVariantText(wid: string, name: string) { variantStep(wid, s => { s.variant = name; s.prompt = name; }); }
 /** 착용: 옷·물건을 끌어 놓으면 그것을 입은(든) 단계 하나 */
 export function addWearItem(wid: string, x: { key: string; name: string; url: string | null; path: string }, use: 'wear' | 'hold' = 'wear') {
   variantStep(wid, s => { s.variant = x.name; s.extras = [{ key: x.key, name: x.name, url: x.url, path: x.path, use }]; });
@@ -359,7 +366,7 @@ export function setBg(wid: string, a: Asset | null, file?: string) {
   const w = get().works[wid], had = w.steps.some(s => s.results.length);
   flash(w.bg ? tr(S, 'flash.bgChanged', { name: w.bg.name, had: had ? 1 : 0 }) : tr(S, 'flash.bgBlank'));
   // 배경 그림 크기에 맞춤
-  if (w.bg) { const im = new Image(); im.onload = () => updateWork(wid, x => { x.size = fitSize(im.naturalWidth, im.naturalHeight); }); im.src = abs(w.bg.url); }
+  if (w.bg && !addonOf(w)?.keepSize) { const im = new Image(); im.onload = () => updateWork(wid, x => { x.size = fitSize(im.naturalWidth, im.naturalHeight); }); im.src = abs(w.bg.url); }
 }
 /** 원본 비율 유지, 긴 변 1248 · 16의 배수 */
 function fitSize(nw: number, nh: number) {
@@ -410,6 +417,8 @@ export function setPick(wid: string, i: number, k: number | null, quiet = false)
 }
 
 // ---------- 생성 ----------
+/** 노드가 한 번에 받는 그림 수 (그림 1 포함) */
+export const MAX_IMAGES = 10;
 export async function generate(wid: string, i: number) {
   const w = get().works[wid], s = w.steps[i];
   const input = inputUrl(w, i);
@@ -418,24 +427,38 @@ export async function generate(wid: string, i: number) {
   if (!s.item && !s.prompt.trim()) { set(x => { delete x.runs[wid]; }); return flash(tr(S, 'flash.needItemOrPrompt')); }
   const base = s.seedMode === 'fix' && Number.isFinite(s.seed) ? (s.seed as number) : Math.floor(Math.random() * 99999);
   const seeds = Array.from({ length: s.count }, (_, k) => base + k);
-  const t2i = isT2I(w, i), mask = !t2i && hasMask(w, s) ? maskCanvas(w, s).toDataURL('image/png') : null;
-  const images = [...s.refs.map(r => r.url), ...exOrder(s).map(j => s.extras[j].url).filter(Boolean) as string[]];
+  const t2i = isT2I(w, i), mask = sendsMask(w, s, i) ? maskCanvas(w, s).toDataURL('image/png') : null;
+  const keep = sendsKeep(w, s, i) ? keepCanvas(w).toDataURL('image/png') : null;   // 마스크 없이 보낼 때 보호 영역은 서버가 되돌림
+  // 단계에서 고른 크기: 결과도 이 크기. 마스크로 고치는 단계는 무시 (입력 · 마스크와 위치가 맞아야 함)
+  const gs = s.genSize && !mask && !keep ? (([a, b]) => ({ w: a, h: b }))(s.genSize.split('x').map(Number)) : null;
+  // 동작 그림은 회색 실루엣으로 바꿔 보냄 (자세만 따르게)
+  const images = [...s.refs.map(r => r.url), ...await Promise.all(exOrder(s).filter(j => s.extras[j].url).map(j => { const x = s.extras[j]; return USES[x.use].g === 'pose' ? poseSilhouette(x.url!).catch(() => x.url!) : Promise.resolve(x.url!); }))];
+  if ((input ? 1 : 0) + images.length > MAX_IMAGES) { set(x => { delete x.runs[wid]; }); return flash(tr(S, 'flash.tooManyImages', { n: (input ? 1 : 0) + images.length, max: MAX_IMAGES })); }
   updateWork(wid, w2 => {
-    const s2 = w2.steps[i]; s2.results = []; s2.pick = null; s2.status = 'gen'; s2.progress = 0;
+    const s2 = w2.steps[i]; s2.results = []; delete s2.fails; s2.pick = null; s2.status = 'gen'; s2.progress = 0;
     if (w2.ui.cur === i) { w2.ui.viewRes = null; w2.ui.cmp2 = null; }
     for (let j = i + 1; j < w2.steps.length; j++) if (w2.steps[j].results.length) w2.steps[j].stale = true;
   });
   try {
     const { jobId } = await api.generate({
-      input: input ?? null, size: w.size, mask, images, prompt: fullPrompt(w, s, get().presets),
-      method: t2i ? 't2i' : mask ? s.method : 'whole', seeds, steps: 4, label: s.item?.name,
-      strength: FREEDOM[freedomOf(s)].strength, guidance: FREEDOM[freedomOf(s)].guidance,
+      input: input ?? null, size: gs ?? w.size, mask, keep, images, prompt: fullPrompt(w, s, get().presets),
+      method: t2i ? 't2i' : mask ? 'mask' : 'whole', seeds, steps: 4, label: s.item?.name, ...(gs ? { genSize: gs } : {}),
+      strength: insertsItem(w, s, !!mask) && !t2i ? 1 : FREEDOM[freedomOf(s)].strength, guidance: FREEDOM[freedomOf(s)].guidance,
     });
     set(x => { x.jobs[jobId] = { wid, sid: s.id }; });
-    flash(tr(S, 'flash.genStart', { title: w.title, i: i + 1, n: s.count, method: t2i ? tr(S, 'gen.t2i') : mask ? METHOD_KO[s.method] : tr(S, 'gen.whole') }));
+    flash(tr(S, 'flash.genStart', { title: w.title, i: i + 1, n: s.count, method: t2i ? tr(S, 'gen.t2i') : mask ? tr(S, 'gen.mask') : tr(S, 'gen.whole') }));
   } catch (e) {
     updateWork(wid, w2 => { w2.steps[i].status = 'idle'; }); set(x => { delete x.runs[wid]; }); fail(e);
   }
+}
+/** 생성 멈추기: 남은 장은 건너뛰고, 노드에서 그리던 것도 취소. 전체 실행 중이면 다음 단계로 안 넘어감 */
+export async function stopGen(wid: string, i: number) {
+  const sid = get().works[wid]?.steps[i]?.id, jobId = Object.entries(get().jobs).find(([, j]) => j.wid === wid && j.sid === sid)?.[0];
+  set(x => { delete x.runs[wid]; });
+  try { if (jobId) { await api.stopJob(jobId); return; } } catch { /* 서버가 그 생성을 모름 (서버를 다시 띄움 등) */ }
+  // 끝났다는 알림이 올 곳이 없으니 화면에서 바로 풀어 줌
+  set(x => { if (jobId) delete x.jobs[jobId]; });
+  updateWork(wid, w => { const s = w.steps[i]; if (s) s.status = 'idle'; });
 }
 export function generateAll(wid: string) {
   set(s => { s.runs[wid] = true; }); generate(wid, 0);
@@ -494,7 +517,9 @@ export function closeTab(id: string) {
   });
 }
 export const setActive = (id: string) => set(s => { s.active = id; });
-export const setPanel = (p: Panel) => set(s => { s.panel = p; });
+export const setPanel = (p: Panel) => set(s => { s.panel = p; s.sideOpen = true; });
+/** 오른쪽 아이콘: 지금 펼친 패널의 아이콘을 다시 누르면 접고, 아니면 그 패널을 펼침 */
+export const railClick = (p: Panel) => set(s => { if (s.sideOpen && s.panel === p) s.sideOpen = false; else { s.panel = p; s.sideOpen = true; } });
 export const setDrag = (d: DragPayload | null) => set(s => { s.drag = d; });
 export const setTabDirty = (id: string, v: boolean) => set(s => { if (v) s.dirtyTabs[id] = true; else delete s.dirtyTabs[id]; });
 export const selectAssetImage = (id: string, file: string) => set(s => { s.assetSel[id] = file; });

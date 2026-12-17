@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as R
 import { BASE } from './api';
 import { useLang, useT, tr } from './i18n';
 import A from './i18n/app';
-import { useStore, setActive, closeTab, setPanel, newWork, commitWork, hasContent, anyUnsaved, HOME } from './store';
+import { useStore, setActive, closeTab, setPanel, railClick, newWork, commitWork, hasContent, anyUnsaved, HOME } from './store';
 import { Confirm2, ICON, Svg } from './components/common';
 import { SidePanel } from './components/side/SidePanel';
 import { WorkTab } from './components/work/WorkTab';
@@ -13,7 +13,7 @@ import type { Tab } from './types';
 const SIDE_KEY = 'scene-composer.sideW';
 
 export default function App() {
-  const ready = useStore(s => s.ready), error = useStore(s => s.error), lang = useLang(s => s.lang), t = useT(A);
+  const ready = useStore(s => s.ready), sideOpen = useStore(s => s.sideOpen), error = useStore(s => s.error), lang = useLang(s => s.lang), t = useT(A);
   const [sideW, setSideW] = useState(() => Number(localStorage.getItem(SIDE_KEY)) || 290);
   // Ctrl+S: 보고 있는 작업 저장
   useEffect(() => {
@@ -41,14 +41,14 @@ export default function App() {
   if (error) return <div className="boot err">{t('boot.error', { error })}<br /><small>{t('boot.errorHint1')}<code>npm run dev</code>{t('boot.errorHint2')}</small></div>;
   if (!ready) return <div className="boot">{t('boot.loading')}</div>;
   return (
-    <div className="app" key={lang} style={{ '--sideW': sideW + 'px' } as CSSProperties}>
+    <div className={`app ${sideOpen ? '' : 'noside'}`} key={lang} style={{ '--sideW': sideW + 'px' } as CSSProperties}>
       <Header />
       <div className="main">
         <TabBar />
         <TabBody />
       </div>
-      <div className="hsplit side-split" title={t('split.title')} onPointerDown={onSplit} onDoubleClick={() => { setSideW(290); localStorage.setItem(SIDE_KEY, '290'); }} />
-      <SidePanel />
+      {sideOpen && <div className="hsplit side-split" title={t('split.title')} onPointerDown={onSplit} onDoubleClick={() => { setSideW(290); localStorage.setItem(SIDE_KEY, '290'); }} />}
+      {sideOpen && <SidePanel />}
       <Rail />
       <StatusBar />
     </div>
@@ -141,18 +141,18 @@ function TabBody() {
 }
 
 function Rail() {
-  const panel = useStore(s => s.panel), gen = useStore(s => Object.values(s.works).filter(w => w.steps.some(x => x.status === 'gen')).length), t = useT(A);
+  const panel = useStore(s => s.panel), sideOpen = useStore(s => s.sideOpen), gen = useStore(s => Object.values(s.works).filter(w => w.steps.some(x => x.status === 'gen')).length), t = useT(A);
   const items: { k: 'work' | 'res' | 'pre'; icon: string; title: string }[] = [
     { k: 'work', icon: ICON.layers, title: t('rail.work') }, { k: 'res', icon: ICON.folder, title: t('rail.res') }, { k: 'pre', icon: ICON.sliders, title: t('rail.pre') },
   ];
   return (
     <div className="rail">
       {items.map(it => (
-        <button key={it.k} className={panel === it.k ? 'on' : ''} title={it.title} onClick={() => setPanel(it.k)}>
+        <button key={it.k} className={sideOpen && panel === it.k ? 'on' : ''} title={it.title} onClick={() => railClick(it.k)}>
           <Svg d={it.icon} size={20} />{it.k === 'work' && gen > 0 && <span className="badge">{gen}</span>}
         </button>
       ))}
-      <button className={`setbtn ${panel === 'set' ? 'on' : ''}`} title={t('rail.set')} onClick={() => setPanel('set')}><Svg d={ICON.gear} size={20} /></button>
+      <button className={`setbtn ${sideOpen && panel === 'set' ? 'on' : ''}`} title={t('rail.set')} onClick={() => railClick('set')}><Svg d={ICON.gear} size={20} /></button>
     </div>
   );
 }

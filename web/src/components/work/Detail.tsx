@@ -1,13 +1,14 @@
 // 단계 상세 (입력 → 마스크 → 넣을 것 → 프롬프트 → 결과 → 자료로 저장) · 원본 상세
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useStore, updateWork, ui, commitWork, setItem, setBg, addExtra, setPick, generate, generateAll, saveResult, presetsDo, flash, openTab, deleteWork, srcPath, setPanel, addWorkPresets, removeWorkPreset, fromResult, toggleChip, addVariantText, addWearItem, saveSet } from '../../store';
+import { useStore, updateWork, ui, commitWork, setItem, setBg, addExtra, setPick, generate, generateAll, stopGen, saveResult, MAX_IMAGES, presetsDo, flash, openTab, deleteWork, srcPath, setPanel, addWorkPresets, removeWorkPreset, fromResult, toggleChip, addVariantText, addWearItem, saveSet } from '../../store';
 import { FolderPicker, groupsOf } from '../side/SidePanel';
-import { useDrop, Confirm2, InlineInput, Dropdown } from '../common';
+import { useDrop, Confirm2, InlineInput, Dropdown, Help } from '../common';
 import { GenRows } from '../tabs/AssetTab';
 import { StepTools, presetsIn } from './WorkTab';
 import type { Peek } from './Stage';
 import { KINDS, type Asset, type DragPayload, type SaveDraft, type Step, type UseGroup, type Work } from '../../types';
-import { addsOf, cutsOf, regsOf, exNo, exOrder, exSentence, fullPrompt, genInfo, hasMask, inputUrl, isPerson, isT2I, keepsOf, maskCanvas, METHOD_KO, poseName, propUses, r0, freedomOf, regionLabel, SIZES, stepPresets, stepTitle, uid, USES, stepRole, safeName } from '../../lib/work';
+import { useEngineConf, mainNode, NODE_SIZES } from '../side/EngineSettings';
+import { addsOf, cutsOf, regsOf, exNo, exOrder, exSentence, fullPrompt, genInfo, hasMask, inputUrl, isPerson, isT2I, keepsOf, maskCanvas, sendsMask, sendsKeep, poseName, propUses, r0, freedomOf, regionLabel, SIZES, stepPresets, stepTitle, uid, USES, stepRole, safeName, insertsItem } from '../../lib/work';
 import { blankUrl, poseSample } from '../../lib/images';
 import { abs, api } from '../../api';
 import { tr, useT, getLang } from '../../i18n';
@@ -29,12 +30,12 @@ const Sec = ({ t, children }: { t: ReactNode; children: ReactNode }) => {
   );
 };
 
-export function Detail({ wid, setPeek }: { wid: string; setPeek: (p: Peek | null) => void }) {
+export function Detail({ wid, setPeek, peeking = false }: { wid: string; setPeek: (p: Peek | null) => void; peeking?: boolean }) {
   const origin = useStore(s => s.works[wid].ui.origin);
   const cur = useStore(s => s.works[wid].steps[s.works[wid].ui.cur]?.id);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { box.current?.scrollTo(0, 0); }, [origin, cur]);   // 다른 단계를 고르면 맨 위부터
-  return <div className="detail" ref={box}>{origin ? <OriginDetail wid={wid} setPeek={setPeek} /> : <StepDetail wid={wid} setPeek={setPeek} />}</div>;
+  return <div className="detail" ref={box}>{origin ? <OriginDetail wid={wid} setPeek={setPeek} /> : <StepDetail wid={wid} setPeek={setPeek} peeking={peeking} />}</div>;
 }
 
 // ---------- 원본 ----------
@@ -94,8 +95,16 @@ function OriginDetail({ wid, setPeek }: { wid: string; setPeek: (p: Peek | null)
         <div className="muted small">{t('origin.workPresetsHint')}</div>
       </Sec>
       <Sec t={t('origin.sec.steps')}>
-        {w.steps.map((s, i) => <div key={s.id} className="ovrow" onClick={() => ui(wid, x => { x.cur = i; x.origin = false; })}>
-          <b>{i + 1}</b> {stepTitle(s)}{t('origin.stepStats', { regions: addsOf(w, s).length + cutsOf(w, s).length, results: s.results.length })}{s.pick != null ? ` · ★ #${s.pick + 1}` : ''}</div>)}
+        <table className="ovtbl">
+          <thead><tr><th>#</th><th>{t('ov.step')}</th><th className="n">{t('ov.regions')}</th><th className="n">{t('ov.results')}</th><th>{t('ov.pick')}</th><th>{t('ov.state')}</th></tr></thead>
+          <tbody>{w.steps.map((s, i) => <tr key={s.id} onClick={() => ui(wid, x => { x.cur = i; x.origin = false; })} title={t('ov.open')}>
+            <td className="no">{i + 1}</td><td className="nm">{stepTitle(s)}</td>
+            <td className="n">{addsOf(w, s).length + cutsOf(w, s).length}</td><td className="n">{s.results.length}</td>
+            <td>{s.pick != null ? <span className="star">★ #{s.pick + 1}</span> : <span className="muted">—</span>}</td>
+            <td>{s.status === 'gen' ? <span className="st gen">{t('ov.st.gen')}</span> : s.stale ? <span className="st stale">{t('ov.st.stale')}</span>
+              : s.pick != null ? <span className="st ok">{t('ov.st.picked')}</span> : s.results.length ? <span className="st">{t('ov.st.choose')}</span> : <span className="muted">{t('ov.st.none')}</span>}</td>
+          </tr>)}</tbody>
+        </table>
       </Sec>
     </>
   );
@@ -155,12 +164,12 @@ function RegionChip({ wid, r, setPeek }: { wid: string; r: Work['regions'][numbe
   return <span className={`rchip ${k} ${w.ui.selR === r.id ? 'sel' : ''} ${hid ? 'hid' : ''}`} onClick={() => { setPeek(null); ui(wid, x => { x.hidden = x.hidden?.filter(id => id !== r.id); x.selR = r.id; x.tool = 'select'; x.origin = x.origin && r.step === '*'; x.viewRes = null; x.cmp2 = null; x.overview = false; if (x.maskView === 'off') x.maskView = 'color'; }); }}>
     <b className="eye" title={hid ? t('chip.show') : t('chip.hide')} onClick={e => { e.stopPropagation(); ui(wid, x => {
       x.hidden = hid ? (x.hidden ?? []).filter(id => id !== r.id) : [...(x.hidden ?? []), r.id]; if (!hid && x.selR === r.id) x.selR = null; }); }}>👁</b>
-    {r.op === 'add' ? '＋' : '－'} {regionLabel(w, r)} {r.kind === 'rect' ? '▭' : r.kind === 'ellipse' ? '◯' : '⬠'}{r.step === '*' ? t('chip.allSteps') : ''}
+    {r.step === '*' ? '🔒' : r.op === 'add' ? '＋' : '－'} {regionLabel(w, r)} {r.kind === 'rect' ? '▭' : r.kind === 'ellipse' ? '◯' : '⬠'}
     <i onClick={e => { e.stopPropagation(); updateWork(wid, x => { x.regions = x.regions.filter(z => z.id !== r.id); }); }}>✕</i></span>;
 }
 
 // ---------- 단계 ----------
-function StepDetail({ wid, setPeek }: { wid: string; setPeek: (p: Peek | null) => void }) {
+function StepDetail({ wid, setPeek, peeking }: { wid: string; setPeek: (p: Peek | null) => void; peeking: boolean }) {
   const w = useStore(s => s.works[wid])!, presets = useStore(s => s.presets), i = w.ui.cur, s = w.steps[i];
   const t = useT(L);
   const up = (fn: (s: Step) => void) => updateWork(wid, x => fn(x.steps[i]));
@@ -170,13 +179,18 @@ function StepDetail({ wid, setPeek }: { wid: string; setPeek: (p: Peek | null) =
       <div className="dh"><h2>{t('step.title', { n: i + 1, title: stepTitle(s) })}</h2>{s.stale && <span className="b warn">{t('step.stale')}</span>}{!isVariant(w) && <RoleSeg wid={wid} i={i} />}<span className="sp" /><StepTools wid={wid} i={i} /></div>
       {shows(w, 'input') && <Sec t={t('step.sec.input')}>
         <div className="row">
-          {inU === undefined ? <div className="ph0">{t('step.waiting')}</div> : <img className="thumb" src={abs(inU ?? blankUrl(w.size.w, w.size.h))} onClick={() => inU && setPeek({ url: inU, label: t('step.inputPeek') })} />}
+          {inU === undefined ? <div className="ph0">{t('step.waiting')}</div> : <img className="thumb" src={abs(inU ?? blankUrl(w.size.w, w.size.h))} onClick={() => {
+            if (!inU) return;
+            /* 영역을 쓰는 단계: 작업 화면을 「입력 + 영역」 편집 화면으로. 아니면 입력 그림만 크게 */
+            if (shows(w, 'regions')) { setPeek(null); ui(wid, x => { x.viewRes = null; x.cmp2 = null; x.origin = false; x.overview = false; x.maskView = 'color'; }); }
+            else setPeek({ url: inU, label: t('step.inputPeek') });
+          }} />}
           <div className="muted small">{isVariant(w) ? (w.bg ? t('step.input.base', { name: w.bg.name, path: w.bg.path }) : t('step.input.noBase')) : i === 0 ? (w.bg ? t('step.input.origin', { name: w.bg.name, path: w.bg.path }) : t('step.input.blank', { w: w.size.w, h: w.size.h })) : inU === undefined ? t('step.input.pending', { n: i }) : t('step.input.from', { n: i, k: (w.steps[i - 1].pick ?? 0) + 1 })}{shows(w, 'regions') && <><br />{t(sharedRegions(w) ? 'step.input.drawShared' : 'step.input.drawHint')}</>}</div>
         </div>
       </Sec>}
       {shows(w, 'regions') && <Sec t={t('step.sec.mask')}>
         <div className="row" style={{ alignItems: 'flex-start' }}>
-          {adds.length ? <MaskThumb w={w} s={s} onClick={() => ui(wid, x => { x.maskView = x.maskView === 'bw' ? 'color' : 'bw'; x.viewRes = null; })} /> : <div className="ph0">{t('step.noMask')}</div>}
+          {adds.length ? <MaskThumb w={w} s={s} onClick={() => { setPeek(null); ui(wid, x => { /* 다른 그림을 보는 중이면 바로 흑백 마스크, 아니면 흑백 ↔ 색 */ x.maskView = peeking || x.viewRes != null || x.maskView !== 'bw' ? 'bw' : 'color'; x.viewRes = null; }); }} /> : <div className="ph0">{t('step.noMask')}</div>}
           <div style={{ flex: 1 }}>
             <div className="row">{[...regsOf(w, s), ...keepsOf(w)].map(r => <RegionChip key={r.id} wid={wid} r={r} setPeek={setPeek} />)}{!regsOf(w, s).length && !keepsOf(w).length && <span className="muted">{t('step.noRegions')}</span>}</div>
             <div className="muted small" style={{ marginTop: 6 }}>{adds.length ? t('step.maskStats', { add: adds.length, cut: cutsOf(w, s).length, keep: keepsOf(w).length })
@@ -295,29 +309,32 @@ function PromptSection({ wid, i, setPeek }: { wid: string; i: number; setPeek: (
   const t = useT(L), tl = useT(LL);
   const up = (fn: (s: Step) => void) => updateWork(wid, x => fn(x.steps[i]));
   const t2i = isT2I(w, i), adds = addsOf(w, s), inU = inputUrl(w, i);
+  const hint = !t2i && insertsItem(w, s, adds.length > 0) ? (isPerson(s) ? 'prompt.insertHint.person' as const : 'prompt.insertHint.thing' as const) : null;
+  const nImg = s.refs.length + s.extras.filter(x => x.url).length;   // 그림 1 뒤에 붙는 그림 수
 
   // 단계에 끌어 놓아도 원본의 작업 프리셋으로 들어감 (프리셋은 원본에서만 관리)
   const pdrop = useDrop(d => d.t === 'preset' || d.t === 'pfolder', d => { const ids = d.t === 'preset' ? [d.presetId] : d.t === 'pfolder' ? presetsIn(d.folderId) : []; flash(t('flash.workPresetsAdded', { n: addWorkPresets(wid, ids) })); });
   const refs: ReactNode[] = [];
   if (!t2i) refs.push(<span key="in"><b>{t('img.n', { n: 1 })}</b> {t('ref.input')}</span>);
-  if (adds.length && !t2i) refs.push(<span key="m"><b>{t('ref.mask')}</b> {t('ref.maskHint')}</span>);
+  if (sendsMask(w, s, i)) refs.push(<span key="m"><b>{t('ref.mask')}</b> {t('ref.maskHint')}</span>);
   s.refs.forEach((r, j) => refs.push(<span key={r.url}><b>{t('img.n', { n: j + r0(w, i) })}</b> {shows(w, 'item') && s.item ? s.item.name : r.path.split('/').pop()}</span>));
   exOrder(s).forEach(j => { const x = s.extras[j], n = exNo(w, i, j), sen = exSentence(w, i, x, j), u2 = USES[x.use].g === 'pose' ? poseName(s) : USES[x.use].ko;
     refs.push(<a key={x.key} className="ins" title={t('ref.insTitle', { sen })} onClick={() => { if (s.prompt.includes(sen)) return flash(t('flash.dupSentence')); up(st => { st.prompt = st.prompt.replace(/\s*$/, '') + (st.prompt.trim() ? '\n' : '') + sen; }); flash(t('flash.inserted', { sen })); }}>{n ? <b>{t('img.n', { n })} </b> : null}{x.name} · {u2} ＋</a>); });
   // 프롬프트 칸의 예시 문장: 참고 그림이 있으면 그 번호로, 사람이면 자세, 물건이면 놓인 자리
   const ex = s.item ? t('prompt.ex', { ref: s.refs.length ? r0(w, i) : '', person: isPerson(s) ? 1 : 0, name: s.item.name, light: isT2I(w, i) ? 0 : 1 }) : '';
   const can = s.status !== 'gen' && inU !== undefined && (!!s.item || !!s.prompt.trim());
+  const [eng] = useEngineConf(), mn = mainNode(eng), lockSize = sendsMask(w, s, i) || sendsKeep(w, s, i);   // 그림 크기: 대표 노드의 크기 목록에서 고름. 마스크 단계는 작업 크기 고정
   const used = stepPresets(w, s);
   const [fold, setFold] = useState(false);   // 프롬프트 칸 접기 (접으면 한 줄 미리보기)
   return (
     <div className="prompt">
       <div>
-        <div className="hd fold" onClick={() => setFold(f => !f)}><span className={`chev ${fold ? '' : 'open'}`}>▸</span>{t('prompt.head')}</div>
+        <div className="hd fold" onClick={() => setFold(f => !f)}><span className={`chev ${fold ? '' : 'open'}`}>▸</span>{t('prompt.head')}
+          {(refs.length > 0 || hint) && <span onClick={e => e.stopPropagation()} style={{ marginLeft: 6 }}><Help>{refs.length > 0 && <div className="helprefs">{refs}</div>}{hint && <div>{t(hint)}</div>}</Help></span>}</div>
         {fold
           ? <div className="pfold" title={s.prompt} onClick={() => setFold(false)}>{s.prompt.trim() ? s.prompt.replace(/\s+/g, ' ') : <span className="muted">{t('prompt.empty')}</span>}</div>
           : <textarea value={s.prompt} rows={4} onChange={e => up(st => { st.prompt = e.target.value; })}
           placeholder={t2i ? t('prompt.ph.t2i') : ex || (adds.length ? t('prompt.ph.mask') : t('prompt.ph.whole'))} />}
-        {refs.length > 0 && <div className="refs">{refs}</div>}
         {s.extras.length > 0 && <div className="muted small">{t('prompt.extrasHint', { pose: poseName(s) })}</div>}
         <div className={`pset ${pdrop.over ? 'over' : ''}`} {...pdrop.props} title={t('preset.stepTitle')}>
           <span className="pl">{t('preset.head')}</span>
@@ -331,9 +348,11 @@ function PromptSection({ wid, i, setPeek }: { wid: string; i: number; setPeek: (
         <details className="full"><summary>{t('prompt.full')} {used.length ? t('prompt.fullPresets', { n: used.length }) : ''}</summary><pre>{fullPrompt(w, s, presets) || t('prompt.empty')}</pre></details>
       </div>
       <div className="run">
-        <div className="muted small">{t('run.sent')}{t2i ? t('run.prompt') : t('run.inputPrompt')}{adds.length && !t2i ? t('run.mask') : ''}{s.refs.length + s.extras.filter(x => x.url).length ? t('run.images', { n: s.refs.length + s.extras.filter(x => x.url).length }) : ''}</div>
+        <div className="muted small one">{t('run.sent')}{t2i ? t('run.prompt') : t('run.inputPrompt')}{sendsMask(w, s, i) ? t('run.mask') : ''}{nImg ? t('run.images', { n: nImg }) : ''}</div>
+        {(t2i ? 0 : 1) + nImg > MAX_IMAGES && <div className="warn small">{t('run.over', { n: (t2i ? 0 : 1) + nImg, max: MAX_IMAGES })}</div>}
         {t2i ? <span className="small" style={{ color: '#9fc0ff' }}>{t('run.t2i')}</span>
-          : adds.length ? <Dropdown value={s.method} options={Object.entries(METHOD_KO).map(([k, v]) => ({ value: k as Step['method'], label: v }))} onChange={v => up(st => { st.method = v; })} />
+          : adds.length ? <><div className="row small" style={{ gap: 6 }}><label className="row" style={{ gap: 6, cursor: 'pointer' }}><input type="checkbox" checked={!s.noMask} onChange={e => up(st => { if (e.target.checked) delete st.noMask; else st.noMask = true; })} />{t('mask.send')}</label><Help>{t(s.noMask ? 'mask.offTip' : 'mask.onTip')}</Help></div>
+            {s.noMask && <div className="small one warn">{t('mask.off')}</div>}</>
           : shows(w, 'regions') ? <span className="warn small">{t('run.noRegion')}</span> : <span className="small" style={{ color: '#9fc0ff' }}>{t('run.whole')}</span>}
         <div className="freedom" title={t('free.tip')}>
           <span className="muted small">{t('free.label')}</span>
@@ -341,15 +360,23 @@ function PromptSection({ wid, i, setPeek }: { wid: string; i: number; setPeek: (
         </div>
         <div className="muted small">{t(`free.hint.${freedomOf(s)}`)}</div>
         <Dropdown value={s.count} options={[1, 2, 4, 8, 16].map(n => ({ value: n, label: t('run.count', { n }) }))} onChange={v => up(st => { st.count = v; })} />
+        {mn && (lockSize ? <div className="muted small" title={t('run.sizeLockTip')}>{t('run.sizeLock', { w: w.size.w, h: w.size.h })}</div>
+          : <><Dropdown value={s.genSize && s.genSize !== mn.size && NODE_SIZES.includes(s.genSize) ? s.genSize : ''} title={t('run.sizeTip')}
+              options={[{ value: '', label: t('run.sizeDef', { size: mn.size.replace('x', '×') }) }, ...NODE_SIZES.filter(z => z !== mn.size).map(z => ({ value: z, label: z.replace('x', '×') }))]}
+              onChange={v => up(st => { if (v) st.genSize = v; else delete st.genSize; })} />
+            {s.genSize && i < w.steps.length - 1 && (([a, b]) => Math.abs(a / b - w.size.w / w.size.h) > 0.01)(s.genSize.split('x').map(Number)) && <div className="warn small">{t('run.sizeAspect', { w: w.size.w, h: w.size.h })}</div>}</>)}
         <div className="seedrow">
           <Dropdown value={s.seedMode} options={[{ value: 'rand' as Step['seedMode'], label: t('seed.rand') }, { value: 'fix' as Step['seedMode'], label: t('seed.fix') }]} onChange={v => up(st => { st.seedMode = v; })} />
-          <input type="number" placeholder={t('seed.ph')} disabled={s.seedMode !== 'fix'} value={s.seed ?? ''} onChange={e => up(st => { st.seed = e.target.value === '' ? null : Math.floor(+e.target.value); })} />
+          {s.seedMode === 'fix' && <input type="number" placeholder={t('seed.ph')} value={s.seed ?? ''} onChange={e => up(st => { st.seed = e.target.value === '' ? null : Math.floor(+e.target.value); })} />}
+          <Help>{t('seed.help')}</Help>
         </div>
-        <div className="muted small">{s.seedMode === 'fix' && Number.isFinite(s.seed) ? t('seed.range', { count: s.count, a: s.seed as number, b: (s.seed as number) + s.count - 1 }) : s.seedMode === 'fix' ? t('seed.enter') : t('seed.randHint')}
-          {w.ui.viewRes != null && s.results[w.ui.viewRes] && <><br /><a className="link" onClick={() => up(st => { st.seedMode = 'fix'; st.seed = st.results[w.ui.viewRes!].seed; })}>{t('seed.useResult', { k: w.ui.viewRes + 1, seed: s.results[w.ui.viewRes].seed })}</a></>}</div>
+        <div className="muted small one">{s.seedMode === 'fix' ? (Number.isFinite(s.seed) ? t('seed.range', { count: s.count, a: s.seed as number, b: (s.seed as number) + s.count - 1 }) : t('seed.enter')) : null}
+          {s.seedMode === 'fix' && w.ui.viewRes != null && s.results[w.ui.viewRes] && s.seed !== s.results[w.ui.viewRes].seed && ' · '}
+          {w.ui.viewRes != null && s.results[w.ui.viewRes] && s.seed !== s.results[w.ui.viewRes].seed && <a className="link" onClick={() => up(st => { st.seedMode = 'fix'; st.seed = st.results[w.ui.viewRes!].seed; })}>{t('seed.useResult', { k: w.ui.viewRes + 1 })}</a>}</div>
         <div className="r2">
           <button className="pri" disabled={!can} onClick={() => generate(wid, i)}>{s.status === 'gen' ? t('gen.running', { p: s.progress, n: s.count }) : s.results.length ? t('gen.again') : t('gen.step', { n: i + 1 })}</button>
-          <button disabled={s.status === 'gen'} onClick={() => generateAll(wid)} title={t('gen.allTitle')}>{t('gen.all')}</button>
+          {s.status === 'gen' ? <button onClick={() => stopGen(wid, i)}>{t('gen.stop')}</button>
+            : <button onClick={() => generateAll(wid)} title={t('gen.allTitle')}>{t('gen.all')}</button>}
         </div>
         {inU === undefined && <div className="warn small">{t('gen.needPick', { n: i })}</div>}
       </div>
@@ -361,7 +388,7 @@ function Results({ wid, i }: { wid: string; i: number }) {
   const w = useStore(s => s.works[wid])!, s = w.steps[i], u = w.ui;
   const t = useT(L);
   const remote = useStore(st => Object.values(st.jobs).find(j => j.wid === wid && j.sid === s.id)?.remote);
-  if (!s.results.length && s.status !== 'gen') return <span className="muted">{t('res.empty')}</span>;
+  if (!s.results.length && !s.fails?.length && s.status !== 'gen') return <span className="muted">{t('res.empty')}</span>;
   const stText = (x: { status: string; position?: number }) => x.status === 'queued' ? t('res.queued') + (x.position ? ' · ' + t('res.position', { n: x.position }) : '') : x.status === 'running' ? t('res.running') : x.status;
   return (
     <>
@@ -377,8 +404,13 @@ function Results({ wid, i }: { wid: string; i: number }) {
             <span className={`save ${r.saved ? 'done' : ''}`} title={r.saved ? t('res.savedTitle', { path: r.saved.path }) : t('step.sec.save')} onClick={e => { e.stopPropagation(); ui(wid, x => { x.viewRes = k; x.cmp2 = null; }); setTimeout(() => document.querySelector('.savebox')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50); }}>{r.saved ? '✓' : '💾'}</span>
           </div>
         ))}
-        {s.status === 'gen' && Array.from({ length: s.count - s.results.length }, (_, k) => {
-          const rm = remote?.[s.results.length + k];
+        {s.fails?.map(f => (
+          <div key={'f' + f.n} className="th failed" title={f.reason}>
+            <span className="pinfo"><b>⚠ {t('res.failed', { n: f.n })}</b><span className="why">{f.reason}</span>{f.remote && <code title={t('res.jobTitle')}>job {f.remote}</code>}</span>
+          </div>
+        ))}
+        {s.status === 'gen' && Array.from({ length: Math.max(0, s.count - s.results.length - (s.fails?.length ?? 0)) }, (_, k) => {
+          const rm = remote?.[s.results.length + (s.fails?.length ?? 0) + k];
           return <div key={'p' + k} className="th pending">{rm
             ? <span className="pinfo"><span>⟳ {stText(rm)}</span><code title={t('res.jobTitle')}>job {rm.id}</code></span>
             : <span>{k === 0 ? '⟳' : t('res.waiting')}</span>}</div>;

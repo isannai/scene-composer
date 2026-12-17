@@ -2,22 +2,31 @@
 import { useEffect, useState } from 'react';
 import { api, type EngineConf, type EngineNodePut } from '../../api';
 import { flash } from '../../store';
-import { Confirm2 } from '../common';
+import { Confirm2, Dropdown } from '../common';
 import { useT } from '../../i18n';
 import S from '../../i18n/side';
 
 /** 화면에서 고치는 노드 한 줄. token: undefined = 저장된 값 유지, 문자열 = 새 값('' 이면 지움) */
-interface Row { key: string; id: string; name: string; token?: string; saved: string }
+interface Row { key: string; id: string; name: string; token?: string; saved: string; size: string; custom?: boolean }
 type Test = { busy?: boolean; ok?: boolean; text?: string };
 
 let seq = 0;
-const toRows = (c: EngineConf): Row[] => c.nodes.map(n => ({ key: 'n' + ++seq, id: n.id, name: n.name, saved: n.hasToken ? n.token : '' }));
+const toRows = (c: EngineConf): Row[] => c.nodes.map(n => ({ key: 'n' + ++seq, id: n.id, name: n.name, saved: n.hasToken ? n.token : '', size: n.size }));
+/** 노드가 받는 크기 (노드가 1248x832 를 거절하며 알려 준 목록 + 받아 준 1536x1024). 그 밖은 「직접 입력」 */
+export const NODE_SIZES = ['512x512', '512x768', '768x768', '768x1024', '1024x1024', '1024x1536', '1536x1024', '1536x1536', '2048x2048'];
+const normSize = (v: string) => v.trim().toLowerCase().replace(/[×*\s]/g, 'x');
 
+/** 엔진 설정은 화면 여러 곳(설정, 단계의 크기 고르기)이 같이 씀: 한 번 읽고, 저장하면 모두에 알림 */
+let shared: EngineConf | null = null;
+const subs = new Set<(c: EngineConf) => void>();
+const share = (c: EngineConf) => { shared = c; subs.forEach(f => f(c)); };
 export function useEngineConf() {
-  const [conf, setConf] = useState<EngineConf | null>(null);
-  useEffect(() => { api.engineConf().then(setConf).catch(() => {}); }, []);
-  return [conf, setConf] as const;
+  const [conf, setConf] = useState<EngineConf | null>(shared);
+  useEffect(() => { subs.add(setConf); if (!shared) api.engineConf().then(share).catch(() => {}); return () => { subs.delete(setConf); }; }, []);
+  return [conf, share] as const;
 }
+/** 생성에 쓰는 노드 (실제 엔진일 때 대표 노드) */
+export const mainNode = (c: EngineConf | null) => (c?.mode === 'isann' ? c.nodes.find(n => n.id === c.main) : undefined);
 
 /** 접혔을 때 머리에 보이는 요약 */
 export function EngineSummary({ conf }: { conf: EngineConf | null }) {
@@ -39,7 +48,7 @@ export function EngineSettings({ conf, setConf }: { conf: EngineConf | null; set
   const touch = () => setDirty(true);
   const upd = (key: string, p: Partial<Row>) => { setRows(rs => rs.map(r => (r.key === key ? { ...r, ...p } : r))); touch(); };
   const save = async () => {
-    const nodes: EngineNodePut[] = rows.filter(r => r.id.trim()).map(r => ({ id: r.id.trim(), name: r.name, ...(r.token !== undefined ? { token: r.token } : {}) }));
+    const nodes: EngineNodePut[] = rows.filter(r => r.id.trim()).map(r => ({ id: r.id.trim(), name: r.name, size: normSize(r.size), sizes: [], ...(r.token !== undefined ? { token: r.token } : {}) }));
     try { const c = await api.putEngineConf({ mode, isannd, main, nodes }); setConf(c); load(c); flash(t('eng.saved')); }
     catch (e) { flash(String((e as Error).message || e)); }
   };
@@ -79,13 +88,22 @@ export function EngineSettings({ conf, setConf }: { conf: EngineConf | null; set
                 <button disabled={!savedIds.has(r.id.trim()) || dirty || tr?.busy} title={dirty ? t('eng.dirty') : ''} onClick={() => test(r.id.trim())}>
                   {tr?.busy ? <><i className="spin" />{t('eng.testing')}</> : t('eng.test')}</button>
               </div>
+              <div className="srctop">
+                <small className="muted" style={{ whiteSpace: 'nowrap', width: 92 }}>{t('eng.size')}</small>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <Dropdown value={r.custom || !NODE_SIZES.includes(r.size) ? '' : r.size} width="100%"
+                    options={[...NODE_SIZES.map(z => ({ value: z, label: z.replace('x', '×') })), { value: '', label: t('eng.sizeCustom') }]}
+                    onChange={v => upd(r.key, v ? { size: v, custom: false } : { custom: true })} />
+                </div>
+                {(r.custom || !NODE_SIZES.includes(r.size)) && <input className="srvin" style={{ width: 110 }} value={r.size} spellCheck={false} placeholder="1248x832" onChange={e => upd(r.key, { size: e.target.value })} />}
+              </div>
               {tr?.text && <small className={tr.ok ? 'muted' : 'bad'}>{tr.text}</small>}
             </div>
           );
         })}
       </div>
       <div className="setrow">
-        <button className="ghost" onClick={() => { setRows(rs => [...rs, { key: 'n' + ++seq, id: '', name: '', saved: '' }]); touch(); }}>{t('eng.addNode')}</button>
+        <button className="ghost" onClick={() => { setRows(rs => [...rs, { key: 'n' + ++seq, id: '', name: '', saved: '', size: '1024x1024' }]); touch(); }}>{t('eng.addNode')}</button>
         <span className="grow" />
         {dirty && <span className="muted small">{t('eng.dirty')}</span>}
         <button className="primary" disabled={!dirty} onClick={save}>{t('eng.save')}</button>

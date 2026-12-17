@@ -8,8 +8,9 @@ export default defineTemplate({
   en: { name: 'Actions', desc: 'Many poses and actions from one character image', drop: 'Drop a character image on this card to start with it',
     from: 'Actions from result #{k}', title: '{title} actions', what: 'as the base of new actions' },
   mods: ['bg', 'input', 'pose', 'variants'], freedom: 'normal', dropStart: true,
-  line: 'The same person with the same face, hairstyle and clothes as image 1, on a plain white background. Change only the pose.',
-  lines: (_w, s, imgNo) => s.extras.flatMap((x, j) => { const n = imgNo(j); return x.use === 'pose' && n ? [`Follow the pose shown in image ${n}, but do not copy that person's face or clothes.`] : []; }),
+  size: { w: 1024, h: 1024 }, keepSize: true,   // 흰 바탕 전신 한 명: 기준 그림이 가로로 긴 시트여도 정사각으로 그려야 머리 · 발이 안 잘림
+  line: 'The same person with the same face, hairstyle and clothes as image 1, on a plain white background. Change only the pose.',   // 동작 그림은 보낼 때 회색 실루엣으로 바뀜 (store generate)
+  lines: (_w, s, imgNo) => s.extras.flatMap((x, j) => { const n = imgNo(j); return x.use === 'pose' && n ? [`Image ${n} is a grey silhouette used only as a pose reference. Take just the body pose from it: where the arms, legs, head and any held object are. Do not copy anything else from image ${n} (its body, skin, joints, material, face, hair or clothes). Draw only one person, the person from image 1, with their own face, hair, body and clothes.`] : []; }),
   chips: [
     { key: 'stand', ko: '서기', en: 'Stand', prompt: 'Standing straight, arms relaxed at the sides.' },
     { key: 'walk', ko: '걷기', en: 'Walk', prompt: 'Walking forward, mid-stride.' },

@@ -65,6 +65,17 @@ export const ICON = {
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
 };
 
+/** 도움말 (?) : 올리거나 누르면 말풍선. 긴 설명을 화면에 늘어놓지 않고 여기에 */
+export function Help({ children, label }: { children: ReactNode; label?: ReactNode }) {
+  const [pos, setPos] = useState<{ x: number; y: number; up: boolean } | null>(null);
+  const ref = useRef<HTMLSpanElement>(null);
+  const show = () => { const r = ref.current!.getBoundingClientRect(); setPos({ x: Math.min(Math.max(r.left + r.width / 2, 170), window.innerWidth - 170), y: r.top > 160 ? r.top - 8 : r.bottom + 8, up: r.top > 160 }); };
+  return <>
+    <span ref={ref} className="help" tabIndex={0} onMouseEnter={show} onMouseLeave={() => setPos(null)} onFocus={show} onBlur={() => setPos(null)}>{label}<i>?</i></span>
+    {pos && createPortal(<div className={`helpbox ${pos.up ? 'up' : ''}`} style={{ left: pos.x, top: pos.y }}>{children}</div>, document.body)}
+  </>;
+}
+
 /** 직접 그린 드롭다운 (기본 select 대체). 목록은 버튼 아래(공간 없으면 위)에 화면 고정 위치로 뜸 */
 export type DDOption<V extends string | number> = { value: V; label: ReactNode; group?: string };
 export function Dropdown<V extends string | number>({ value, options, onChange, className = '', title, width, placeholder }: { value: V; options: DDOption<V>[]; onChange: (v: V) => void; className?: string; title?: string; width?: number | string; placeholder?: ReactNode }) {

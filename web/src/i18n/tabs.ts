@@ -4,7 +4,7 @@ import { defineNS } from './index';
 export default defineNS({
   ko: {
     // 대상 상세 탭
-    'asset.notFound': '대상을 찾을 수 없습니다 (폴더가 지워졌을 수 있음)',
+    'asset.notFound': '대상을 찾을 수 없습니다 (폴더가 삭제됐을 수 있음)',
     'asset.files': '이 대상의 그림 파일',
     'asset.filesHint': v => `${v.n}장 · 누르면 오른쪽에 파일 정보 · 끌어서 작업에 놓기`,
     'asset.noImages': '그림이 없는 대상입니다. 글로만 넣습니다. 생성 결과를 이 대상에 저장하면 여기 생깁니다.',
@@ -53,7 +53,7 @@ export default defineNS({
     'btn.save': '저장',
     'btn.revert': '되돌리기',
     // 프리셋 탭
-    'preset.deleted': '지워진 프리셋입니다',
+    'preset.deleted': '삭제된 프리셋입니다',
     'preset.dirty': ' ● 고침',
     'preset.name': '이름',
     'preset.kind': '종류',
@@ -70,10 +70,10 @@ export default defineNS({
     'preset.usage3': ' 화면에서 프리셋을 누르면 그 단계만 끄고 켤 수 있습니다. 빼기는 원본에서 ✕.',
     'preset.duplicate': '복제',
     'preset.copySuffix': ' 복사',
-    'preset.delete': '지우기',
-    'preset.deleteArmed': '한 번 더 누르면 지움',
+    'preset.delete': '삭제',
+    'preset.deleteArmed': '한 번 더 누르면 삭제',
     'flash.presetSaved': '프리셋 저장',
-    'flash.presetDeleted': v => `프리셋 ${v.name} 지움`,
+    'flash.presetDeleted': v => `프리셋 ${v.name} 삭제함`,
   },
   en: {
     'asset.notFound': 'Asset not found (its folder may have been deleted)',
